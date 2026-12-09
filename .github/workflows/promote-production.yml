@@ -66,7 +66,7 @@ jobs:
                 else
                   base="$root" # never deployed: compare against the first commit
                 fi
-                if pnpm -s nx show projects --affected --base="$base" --head=HEAD | grep -qx "$app"; then
+                if pnpm -s nx show projects --affected --json=false --base="$base" --head=HEAD | grep -qx "$app"; then
                   deploy=true
                 else
                   deploy=false
