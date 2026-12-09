@@ -30,7 +30,7 @@ runs:
         BASE: ${{ inputs.base }}
         HEAD_REF: ${{ inputs.head }}
       run: |
-        projects=$(pnpm -s nx show projects --affected --base="$BASE" --head="$HEAD_REF" | tr '\n' ' ')
+        projects=$(pnpm -s nx show projects --affected --json=false --base="$BASE" --head="$HEAD_REF" | tr '\n' ' ')
         echo "Affected projects ($BASE..$HEAD_REF): ${projects:-<none>}"
         echo "projects=$projects" >> "$GITHUB_OUTPUT"
         for app in frontend backend; do
