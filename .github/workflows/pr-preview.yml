@@ -1,0 +1,156 @@
+# Pull request validation + ephemeral previews.
+#
+#   1. Lint / test / typecheck / build every Nx project affected by the PR.
+#   2. Backend affected  -> deploy Worker  <WORKER_BASE_NAME>-pr-<N>   (wrangler --env preview)
+#   3. Frontend affected -> deploy Pages   https://pr-<N>.<PAGES_PROJECT>.pages.dev
+#      pointed at the PR's preview Worker if the backend is affected, else at staging.
+#      (A change to packages/shared-types affects both apps, so both previews deploy.)
+#   4. Post/update a single PR comment with the preview URLs.
+#
+# Preview resources are deleted by pr-cleanup.yml when the PR closes.
+name: PR Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  WORKER_BASE_NAME: boilerplate-api
+  PAGES_PROJECT: boilerplate-web
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+
+jobs:
+  validate:
+    name: Validate affected projects
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.affected.outputs.frontend }}
+      backend: ${{ steps.affected.outputs.backend }}
+      # Forked PRs get no secrets, so they are validated but not deployed.
+      can_deploy: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - uses: nrwl/nx-set-shas@v5 # sets NX_BASE (merge-base with target) / NX_HEAD
+      - id: affected
+        uses: ./.github/actions/affected
+        with:
+          base: ${{ env.NX_BASE }}
+          head: ${{ env.NX_HEAD }}
+      - run: pnpm nx format:check --base="$NX_BASE" --head="$NX_HEAD"
+      - run: pnpm nx affected -t lint test typecheck build
+
+  deploy-backend-preview:
+    name: Deploy backend preview
+    needs: validate
+    if: needs.validate.outputs.backend == 'true' && needs.validate.outputs.can_deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: tools/ci/deploy-backend.sh preview "${WORKER_BASE_NAME}-pr-${PR_NUMBER}"
+
+  deploy-frontend-preview:
+    name: Deploy frontend preview
+    needs: [validate, deploy-backend-preview]
+    # Run when the frontend is affected, as long as the backend preview didn't fail.
+    if: >-
+      always() &&
+      needs.validate.result == 'success' &&
+      needs.validate.outputs.frontend == 'true' &&
+      needs.validate.outputs.can_deploy == 'true' &&
+      needs.deploy-backend-preview.result != 'failure' &&
+      needs.deploy-backend-preview.result != 'cancelled'
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+      api_url: ${{ steps.api.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - id: api
+        env:
+          PREVIEW_API_URL: ${{ needs.deploy-backend-preview.outputs.url }}
+          STAGING_API_URL: ${{ vars.STAGING_API_URL }}
+        run: |
+          url="${PREVIEW_API_URL:-$STAGING_API_URL}"
+          if [[ -z "$url" ]]; then
+            echo "::error::No API URL. Set the STAGING_API_URL repository variable."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: tools/ci/deploy-frontend.sh "pr-${PR_NUMBER}" "${{ steps.api.outputs.url }}" preview
+
+  comment:
+    name: Comment preview URLs
+    needs: [validate, deploy-backend-preview, deploy-frontend-preview]
+    if: always() && needs.validate.result == 'success' && needs.validate.outputs.can_deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BACKEND_RESULT: ${{ needs.deploy-backend-preview.result }}
+          BACKEND_URL: ${{ needs.deploy-backend-preview.outputs.url }}
+          FRONTEND_RESULT: ${{ needs.deploy-frontend-preview.result }}
+          FRONTEND_URL: ${{ needs.deploy-frontend-preview.outputs.url }}
+          FRONTEND_API: ${{ needs.deploy-frontend-preview.outputs.api_url }}
+        run: |
+          marker='<!-- preview-deployments -->'
+          row() { # name result url
+            case "$2" in
+              success) echo "| $1 | ✅ deployed | $3 |" ;;
+              skipped) echo "| $1 | ⏭️ not affected | – |" ;;
+              *)       echo "| $1 | ❌ $2 | – |" ;;
+            esac
+          }
+          body=$(cat <<MD
+          $marker
+          ### Preview deployments for \`${SHA:0:7}\`
+
+          | App | Status | URL |
+          | --- | --- | --- |
+          $(row "Frontend (Pages)" "$FRONTEND_RESULT" "$FRONTEND_URL")
+          $(row "Backend (Worker)" "$BACKEND_RESULT" "${BACKEND_URL}/api/hello")
+
+          ${FRONTEND_API:+Frontend preview calls API: \`$FRONTEND_API\`}
+
+          _Previews are deleted when this PR is closed._
+          MD
+          )
+          existing=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
+          fi

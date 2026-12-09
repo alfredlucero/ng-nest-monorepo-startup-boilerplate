@@ -1,0 +1,48 @@
+{
+  "name": "backend",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/backend/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:backend"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["production", "^production"],
+      "outputs": ["{workspaceRoot}/dist/apps/backend"],
+      "options": {
+        "cwd": "apps/backend",
+        "command": "node build.worker.mjs"
+      }
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "apps/backend",
+        "command": "wrangler dev --port 8787 --test-scheduled"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "options": {
+        "cwd": "apps/backend",
+        "command": "tsc -p tsconfig.app.json --noEmit"
+      }
+    },
+    "deploy": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "cwd": "apps/backend",
+        "command": "wrangler deploy"
+      },
+      "configurations": {
+        "staging": { "command": "wrangler deploy --env staging" },
+        "production": { "command": "wrangler deploy --env production" }
+      }
+    }
+  }
+}

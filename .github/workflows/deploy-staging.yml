@@ -1,0 +1,95 @@
+# Continuous deployment to staging on every push to main.
+#
+# Nx compares HEAD with the last commit that successfully ran this workflow
+# (nrwl/nx-set-shas), so only apps changed since the last good staging deploy
+# are rebuilt and redeployed.
+#
+#   backend  -> Worker  <WORKER_BASE_NAME>-staging            (wrangler --env staging)
+#   frontend -> Pages   https://staging.<PAGES_PROJECT>.pages.dev  (calls vars.STAGING_API_URL)
+name: Deploy Staging
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy both apps even if Nx reports them unaffected
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false # never interrupt a deploy midway
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PAGES_PROJECT: boilerplate-web
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ inputs.force || steps.affected.outputs.frontend == 'true' }}
+      backend: ${{ inputs.force || steps.affected.outputs.backend == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - uses: nrwl/nx-set-shas@v5
+        with:
+          main-branch-name: main
+      - id: affected
+        uses: ./.github/actions/affected
+        with:
+          base: ${{ env.NX_BASE }}
+          head: ${{ env.NX_HEAD }}
+      - run: pnpm nx affected -t lint test typecheck build
+
+  deploy-backend:
+    needs: plan
+    if: needs.plan.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: tools/ci/deploy-backend.sh staging
+
+  deploy-frontend:
+    needs: [plan, deploy-backend]
+    # Deploy after the backend (if it deployed) so the UI never calls an older API.
+    if: >-
+      always() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.frontend == 'true' &&
+      needs.deploy-backend.result != 'failure' &&
+      needs.deploy-backend.result != 'cancelled'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_URL: ${{ vars.STAGING_API_URL }}
+        run: |
+          if [[ -z "$API_URL" ]]; then
+            echo "::error::Set the STAGING_API_URL variable (e.g. https://boilerplate-api-staging.<subdomain>.workers.dev)."
+            exit 1
+          fi
+          tools/ci/deploy-frontend.sh staging "$API_URL" staging

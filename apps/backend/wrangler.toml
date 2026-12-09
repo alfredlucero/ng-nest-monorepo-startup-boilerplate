@@ -1,0 +1,76 @@
+# Cloudflare Workers config for the NestJS API.
+# Docs: https://developers.cloudflare.com/workers/wrangler/configuration/
+#
+#   local      -> `pnpm nx serve backend`             (wrangler dev, ENVIRONMENT=local)
+#   preview    -> `--env preview --name <name>-pr-N`   (one Worker per pull request)
+#   staging    -> `--env staging`                      (push to main)
+#   production -> `--env production`                   (manual promotion)
+
+name = "boilerplate-api"
+main = "../../dist/apps/backend/worker.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+upload_source_maps = true
+
+[build]
+command = "node build.worker.mjs"
+watch_dir = ["src", "../../packages/shared-types/src"]
+
+# Optional NestJS integrations that Nest probes for at runtime but this Worker does
+# not use. Aliasing them to an empty module keeps the bundle resolvable. If you
+# install one of these for real (e.g. class-validator), delete its line here.
+[alias]
+"@nestjs/microservices" = "./stubs/optional-dependency.mjs"
+"@nestjs/microservices/microservices-module.js" = "./stubs/optional-dependency.mjs"
+"@nestjs/websockets/socket-module.js" = "./stubs/optional-dependency.mjs"
+"@fastify/multipart" = "./stubs/optional-dependency.mjs"
+"@fastify/static" = "./stubs/optional-dependency.mjs"
+"@fastify/view" = "./stubs/optional-dependency.mjs"
+"class-transformer" = "./stubs/optional-dependency.mjs"
+"class-validator" = "./stubs/optional-dependency.mjs"
+
+[observability]
+enabled = true
+
+[vars]
+ENVIRONMENT = "local"
+CORS_ORIGINS = "http://localhost:4200"
+CORS_ORIGIN_PATTERNS = ""
+
+# --- Hyperdrive (Postgres connection pooling) ---------------------------------
+# Uncomment per environment once you have a database:
+# [[env.staging.hyperdrive]]
+# binding = "HYPERDRIVE"
+# id = "<hyperdrive-config-id>"
+
+# --- Ephemeral per-PR previews -------------------------------------------------
+[env.preview]
+name = "boilerplate-api-preview" # overridden in CI with --name boilerplate-api-pr-<N>
+[env.preview.vars]
+ENVIRONMENT = "preview"
+CORS_ORIGINS = "http://localhost:4200"
+# Pages branch previews: https://pr-123.boilerplate-web.pages.dev
+CORS_ORIGIN_PATTERNS = '^https://[a-z0-9-]+\.boilerplate-web\.pages\.dev$'
+
+# --- Staging -------------------------------------------------------------------
+[env.staging]
+name = "boilerplate-api-staging"
+[env.staging.vars]
+ENVIRONMENT = "staging"
+CORS_ORIGINS = "https://staging.boilerplate-web.pages.dev,http://localhost:4200"
+# Frontend-only PRs deploy a Pages preview that talks to the staging API.
+CORS_ORIGIN_PATTERNS = '^https://[a-z0-9-]+\.boilerplate-web\.pages\.dev$'
+[env.staging.triggers]
+crons = ["0 3 * * *"]
+
+# --- Production ----------------------------------------------------------------
+[env.production]
+name = "boilerplate-api-production"
+[env.production.vars]
+ENVIRONMENT = "production"
+# Add your custom domain here, e.g. "https://app.example.com,https://boilerplate-web.pages.dev"
+CORS_ORIGINS = "https://boilerplate-web.pages.dev"
+CORS_ORIGIN_PATTERNS = ""
+[env.production.triggers]
+crons = ["0 3 * * *"]
