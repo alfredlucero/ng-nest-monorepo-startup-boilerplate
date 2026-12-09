@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local secrets used by `pnpm nx serve backend` (wrangler dev).
+# In Cloudflare, set real secrets with: wrangler secret put <NAME> --env <staging|production>
+# SUPABASE_SERVICE_ROLE_KEY=

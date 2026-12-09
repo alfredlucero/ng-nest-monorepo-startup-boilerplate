@@ -1,0 +1,42 @@
+name: Detect affected apps
+description: >
+  Reports whether the deployable apps (frontend, backend) are affected between
+  two commits, using the Nx project graph. A change to packages/shared-types
+  marks both apps affected.
+inputs:
+  base:
+    description: Base commit/ref for the comparison.
+    required: true
+  head:
+    description: Head commit/ref for the comparison.
+    required: false
+    default: HEAD
+outputs:
+  frontend:
+    description: '"true" if the frontend app is affected.'
+    value: ${{ steps.detect.outputs.frontend }}
+  backend:
+    description: '"true" if the backend app is affected.'
+    value: ${{ steps.detect.outputs.backend }}
+  projects:
+    description: Space-separated list of all affected projects.
+    value: ${{ steps.detect.outputs.projects }}
+runs:
+  using: composite
+  steps:
+    - id: detect
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        HEAD_REF: ${{ inputs.head }}
+      run: |
+        projects=$(pnpm -s nx show projects --affected --base="$BASE" --head="$HEAD_REF" | tr '\n' ' ')
+        echo "Affected projects ($BASE..$HEAD_REF): ${projects:-<none>}"
+        echo "projects=$projects" >> "$GITHUB_OUTPUT"
+        for app in frontend backend; do
+          if printf '%s\n' $projects | grep -qx "$app"; then
+            echo "$app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$app=false" >> "$GITHUB_OUTPUT"
+          fi
+        done

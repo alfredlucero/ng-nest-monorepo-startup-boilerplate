@@ -1,0 +1,38 @@
+.card {
+  max-width: 32rem;
+  margin: 4rem auto;
+  padding: 2rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.75rem;
+}
+.muted {
+  color: #6b7280;
+}
+form {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+}
+input {
+  flex: 1;
+  padding: 0.5rem;
+}
+.message {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.error {
+  color: #b91c1c;
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+dt {
+  color: #6b7280;
+}
+dd {
+  margin: 0;
+  font-family: monospace;
+}

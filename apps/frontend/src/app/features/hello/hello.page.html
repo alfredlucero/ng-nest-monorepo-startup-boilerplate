@@ -1,0 +1,32 @@
+<main class="card">
+  <h1>Hello world</h1>
+  <p class="muted">
+    Angular on Cloudflare Pages &rarr; NestJS on Cloudflare Workers
+  </p>
+
+  <form (ngSubmit)="sayHello()">
+    <input
+      name="name"
+      placeholder="Your name"
+      [ngModel]="name()"
+      (ngModelChange)="name.set($event)"
+    />
+    <button type="submit" [disabled]="loading()">Say hello</button>
+  </form>
+
+  @if (error(); as message) {
+  <p class="error">{{ message }}</p>
+  } @else if (result(); as res) {
+  <p class="message" data-testid="message">{{ res.message }}</p>
+  <dl>
+    <dt>Frontend env</dt>
+    <dd>{{ env.name }}</dd>
+    <dt>Backend env</dt>
+    <dd>{{ res.environment }}</dd>
+    <dt>Backend version</dt>
+    <dd>{{ res.version }}</dd>
+    <dt>API</dt>
+    <dd>{{ env.apiUrl }}</dd>
+  </dl>
+  }
+</main>
