@@ -21,6 +21,8 @@ jobs:
   cleanup:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    # Same environment as pr-preview.yml, so environment-scoped secrets resolve here too.
+    environment: preview
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup

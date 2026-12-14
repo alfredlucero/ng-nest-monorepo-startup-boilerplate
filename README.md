@@ -293,7 +293,10 @@ In _Settings → Secrets and variables → Actions_, add:
 | Variable | `STAGING_API_URL`       | `https://<API>-staging.<subdomain>.workers.dev`                            |
 | Variable | `PROD_API_URL`          | `https://<API>-production.<subdomain>.workers.dev` (or your custom domain) |
 
-You can put these at repository level, or put `PROD_API_URL` on the `production` environment only.
+You can put these at repository level, or put `PROD_API_URL` on the `production` environment only. If you scope the
+Cloudflare secrets to environments instead, add them to all three: every job that talks to Cloudflare (including PR
+cleanup, which runs in `preview`) declares one of them. `STAGING_API_URL` is also read by `preview` jobs, so if you
+scope it, add it to both `preview` and `staging`.
 The Worker URLs follow the pattern `https://<worker-name>.<workers.dev subdomain>.workers.dev`, so you can fill them in
 even if you skipped step 5.
 
