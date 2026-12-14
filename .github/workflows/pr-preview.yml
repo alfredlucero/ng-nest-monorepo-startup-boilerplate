@@ -2,9 +2,10 @@
 #
 #   1. Lint / test / typecheck / build every Nx project affected by the PR.
 #   2. Backend affected  -> deploy Worker  <WORKER_BASE_NAME>-pr-<N>   (wrangler --env preview)
-#   3. Frontend affected -> deploy Pages   https://pr-<N>.<PAGES_PROJECT>.pages.dev
+#   3. Frontend or backend affected -> deploy Pages   https://pr-<N>.<PAGES_PROJECT>.pages.dev
 #      pointed at the PR's preview Worker if the backend is affected, else at staging.
-#      (A change to packages/shared-types affects both apps, so both previews deploy.)
+#      A backend-only change still gets a frontend preview, so the UI can be checked
+#      against the changed API.
 #   4. Post/update a single PR comment with the preview URLs.
 #
 # Preview resources are deleted by pr-cleanup.yml when the PR closes.
@@ -72,11 +73,12 @@ jobs:
   deploy-frontend-preview:
     name: Deploy frontend preview
     needs: [validate, deploy-backend-preview]
-    # Run when the frontend is affected, as long as the backend preview didn't fail.
+    # Run when either app is affected (a backend-only change can still break the UI),
+    # as long as the backend preview didn't fail.
     if: >-
       always() &&
       needs.validate.result == 'success' &&
-      needs.validate.outputs.frontend == 'true' &&
+      (needs.validate.outputs.frontend == 'true' || needs.validate.outputs.backend == 'true') &&
       needs.validate.outputs.can_deploy == 'true' &&
       needs.deploy-backend-preview.result != 'failure' &&
       needs.deploy-backend-preview.result != 'cancelled'
